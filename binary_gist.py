@@ -5,6 +5,7 @@ import os
 import subprocess
 import shutil
 import tempfile
+import json
 
 def get_git_config(key):
     try:
@@ -24,17 +25,43 @@ def ensure_git_config():
     email = get_git_config('user.email')
     if not email:
         print("Email unset. Fetching from GitHub...")
+        fetched_email = None
+        
+        # Strategy 1: gh api user/emails
         try:
-            # gh api user/emails --jq '.[0].email'
             proc = subprocess.run(['gh', 'api', 'user/emails', '--jq', '.[0].email'], capture_output=True, text=True, check=True)
             fetched_email = proc.stdout.strip()
-            if fetched_email:
-                set_git_config('user.email', fetched_email)
-                print(f"Global email set to: {fetched_email}")
-            else:
-                print("Warning: Could not fetch email from GitHub.")
-        except subprocess.CalledProcessError:
-             print("Warning: Failed to fetch email from GitHub via gh cli.")
+        except subprocess.CalledProcessError as e:
+            print(f"Debug: 'gh api user/emails' failed: {e.stderr.strip() if e.stderr else 'No stderr'}")
+
+        # Strategy 2: gh api user --jq .email (Public email)
+        if not fetched_email:
+             print("Falling back to public profile email...")
+             try:
+                proc = subprocess.run(['gh', 'api', 'user', '--jq', '.email'], capture_output=True, text=True, check=True)
+                fetched_email = proc.stdout.strip()
+                if fetched_email == "null": fetched_email = None
+             except subprocess.CalledProcessError as e:
+                print(f"Debug: 'gh api user' (email) failed: {e.stderr.strip() if e.stderr else 'No stderr'}")
+        
+        # Strategy 3: Construct noreply email
+        if not fetched_email:
+            print("Falling back to noreply email...")
+            try:
+                proc = subprocess.run(['gh', 'api', 'user', '--jq', '{id: .id, login: .login}'], capture_output=True, text=True, check=True)
+                user_info = json.loads(proc.stdout)
+                if user_info.get('id') and user_info.get('login'):
+                    fetched_email = f"{user_info['id']}+{user_info['login']}@users.noreply.github.com"
+            except subprocess.CalledProcessError as e:
+                 print(f"Debug: 'gh api user' (id/login) failed: {e.stderr.strip() if e.stderr else 'No stderr'}")
+            except json.JSONDecodeError:
+                 print("Debug: Failed to parse user info JSON.")
+
+        if fetched_email:
+            set_git_config('user.email', fetched_email)
+            print(f"Global email set to: {fetched_email}")
+        else:
+            print("Warning: Could not fetch or determine email from GitHub. Git commits might fail.")
 
     else:
         print(f"Email already set to: {email}")
@@ -52,8 +79,8 @@ def ensure_git_config():
                 print(f"Global name set to: {fetched_name}")
             else:
                 print("Warning: Could not fetch name from GitHub.")
-        except subprocess.CalledProcessError:
-             print("Warning: Failed to fetch name from GitHub via gh cli.")
+        except subprocess.CalledProcessError as e:
+             print(f"Warning: Failed to fetch name from GitHub via gh cli: {e.stderr.strip() if e.stderr else 'No stderr'}")
     else:
          print(f"Name already set to: {name}")
 
