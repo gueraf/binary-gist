@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "binary-gist"
+version = "0.1.0"
+description = "Upload a file to a new gist as a binary/raw file via git."
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = []
+
+[project.scripts]
+binary-gist = "binary_gist:main"
+
+[tool.hatch.build.targets.wheel]
+include = ["binary_gist.py"]
